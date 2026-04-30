@@ -1,0 +1,186 @@
+{
+  "name": "Atendente WhatsApp com IA (Twilio + Groq)",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "whatsapp-bot",
+        "options": {}
+      },
+      "name": "Webhook - Twilio",
+      "type": "n8n-nodes-base.webhook",
+      "position": [
+        0,
+        0
+      ],
+      "id": "6f912bdd-51c1-4061-b540-b992252482dd",
+      "typeVersion": 2.1,
+      "webhookId": "whatsapp-bot"
+    },
+    {
+      "parameters": {
+        "jsCode": "const body = $input.item.json.body;\n\nconst mensagem = body.Body || '';\nconst de = body.From || '';\nconst para = body.To || '';\n\nreturn {\n  json: {\n    mensagem,\n    de,\n    para\n  }\n};"
+      },
+      "name": "Extrai Mensagem",
+      "type": "n8n-nodes-base.code",
+      "position": [
+        240,
+        0
+      ],
+      "id": "87277d6c-d330-4224-8aca-6638af3e036e",
+      "typeVersion": 2
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.groq.com/openai/v1/chat/completions",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "SUA_CHAVE_DE_API_GROQ_AQUI"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"model\": \"llama-3.3-70b-versatile\",\n  \"messages\": [\n    {\n      \"role\": \"system\",\n      \"content\": \"Você é um atendente virtual simpático e prestativo. Responda em português brasileiro de forma clara e objetiva. Máximo 3 parágrafos curtos. Nunca use markdown, apenas texto simples.\"\n    },\n    {\n      \"role\": \"user\",\n      \"content\": \"{{ $json.mensagem }}\"\n    }\n  ],\n  \"temperature\": 0.7,\n  \"max_tokens\": 500\n}",
+        "options": {}
+      },
+      "name": "Gera Resposta (Groq)",
+      "type": "n8n-nodes-base.httpRequest",
+      "position": [
+        480,
+        0
+      ],
+      "id": "3d69acc6-ac95-49f2-b0c2-77f745ff0d85",
+      "typeVersion": 4.4
+    },
+    {
+      "parameters": {
+        "jsCode": "try {\n  const item = $input.item.json;\n  \n  // Pega a resposta do Groq\n  const resposta = item.choices[0].message.content;\n  \n  // Pega os dados do lead da mensagem original\n  const de = $('Extrai Mensagem').item.json.de;\n  const para = $('Extrai Mensagem').item.json.para;\n\n  return {\n    json: {\n      resposta,\n      de,\n      para\n    }\n  };\n} catch(e) {\n  return {\n    json: {\n      erro: e.message,\n      input_completo: $input.item.json\n    }\n  };\n}"
+      },
+      "name": "Parse Resposta",
+      "type": "n8n-nodes-base.code",
+      "position": [
+        720,
+        0
+      ],
+      "id": "7e4bb615-64df-4c27-9530-34e0fd63429d",
+      "typeVersion": 2
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.twilio.com/2010-04-01/Accounts/SUA_ACCOUNT_SID/Messages.json",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBasicAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/x-www-form-urlencoded"
+            }
+          ]
+        },
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "From",
+              "value": "NÚMERO_DE_WHATSAPP_TWILIO"
+            },
+            {
+              "name": "To",
+              "value": "={{ $('Extrai Mensagem').item.json.de }}"
+            },
+            {
+              "name": "Body",
+              "value": "={{ $('Parse Resposta').item.json.resposta }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "name": "Envia Resposta (Twilio)",
+      "type": "n8n-nodes-base.httpRequest",
+      "position": [
+        960,
+        0
+      ],
+      "id": "24297a0a-7b7b-42a5-80c9-4de490b5abb7",
+      "typeVersion": 4.4,
+      "credentials": {
+        "httpBasicAuth": {
+          "id": "COLOQUE_O_ID_DAS_CREDENCIAIS_TWILIO_AQUI",
+          "name": "Unnamed credential"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Webhook - Twilio": {
+      "main": [
+        [
+          {
+            "node": "Extrai Mensagem",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extrai Mensagem": {
+      "main": [
+        [
+          {
+            "node": "Gera Resposta (Groq)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gera Resposta (Groq)": {
+      "main": [
+        [
+          {
+            "node": "Parse Resposta",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Resposta": {
+      "main": [
+        [
+          {
+            "node": "Envia Resposta (Twilio)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": false
+  },
+  "versionId": "f28f2447-092d-46cf-910c-4934d586a79a",
+  "meta": {
+    "instanceId": "5623fbe74ff6c51ca0a72aebe46b1ea914f9cf08e35bddd97f1c6c0a2f764b76"
+  },
+  "id": "7T9Ad1bnRbb6Jlh1",
+  "tags": []
+}
